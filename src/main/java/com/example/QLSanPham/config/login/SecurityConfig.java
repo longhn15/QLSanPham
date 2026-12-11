@@ -26,7 +26,6 @@ public class SecurityConfig {
     @Bean
     public SecurityFilterChain filterChain(HttpSecurity http) throws Exception {
         http
-            .csrf(csrf -> csrf.disable()) // Tắt tạm thời để test API dễ hơn (Bật lại sau nếu cần)
             .authorizeHttpRequests(auth -> auth
                 .requestMatchers(
                     "/user/home/**",

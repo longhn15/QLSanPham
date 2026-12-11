@@ -31,12 +31,12 @@ public class AdminDashBoardController {
         return "/admin/DashBoard"; // admin/dashboard.html
     }
 
-    @GetMapping("/products")
-    public String manageProducts(Model model) {
-        // model.addAttribute("products", productService.getAllProducts());
-        // return "/user/HomePage";
-        return "/user/FakeHomePage";
-    }
+    // @GetMapping("/products")
+    // public String manageProducts(Model model) {
+    //     // model.addAttribute("products", productService.getAllProducts());
+    //     // return "/user/HomePage";
+    //     return "/user/FakeHomePage";
+    // }
 
     // // 2. Quản lý Flash Sale
     // @GetMapping("/flash-sales")

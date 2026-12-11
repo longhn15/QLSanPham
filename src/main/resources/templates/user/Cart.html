@@ -542,7 +542,13 @@ async function removeItem(cartItemId) {
     itemElement.classList.add('loading');
 
     try {
-        const res = await fetch(`/api/cart/remove/${cartItemId}`, { method: 'DELETE', headers: { 'Accept': 'application/json' } });
+        const res = await fetch(`/api/cart/remove/${cartItemId}`, {
+            method: 'DELETE',
+            headers: {
+                'Accept': 'application/json',
+                'X-CSRF-TOKEN': document.querySelector('meta[name="_csrf"]').content
+            }
+        });
         const data = await res.json();
 
         if (data.success) {
@@ -562,7 +568,13 @@ async function clearCart() {
     if (!confirm('Bạn có chắc muốn xóa toàn bộ giỏ hàng?')) return;
 
     try {
-        const res = await fetch('/api/cart/clear', { method: 'DELETE', headers: { 'Accept': 'application/json' } });
+        const res = await fetch('/api/cart/clear', {
+            method: 'DELETE',
+            headers: {
+                'Accept': 'application/json',
+                'X-CSRF-TOKEN': document.querySelector('meta[name="_csrf"]').content
+            }
+        });
         const data = await res.json();
 
         if (data.success) {
