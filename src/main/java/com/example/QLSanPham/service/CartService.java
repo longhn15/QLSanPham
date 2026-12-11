@@ -5,6 +5,8 @@ import com.example.QLSanPham.dto.request.UpdateCartItemRequest;
 import com.example.QLSanPham.dto.response.CartItemResponse;
 import com.example.QLSanPham.dto.response.CartResponse;
 
+import java.util.List;
+
 public interface CartService {
     
     /**
@@ -41,4 +43,9 @@ public interface CartService {
      * Chuyển giỏ hàng từ session sang user khi đăng nhập
      */
     void mergeSessionCartToUser(String sessionId, Long userId);
+
+    /**
+     * Lấy danh sách các sản phẩm được chọn trong giỏ hàng
+     */
+    List<CartItemResponse> getSelectedCartItems(Long userId, String sessionId, List<Long> selectedIds);
 }

@@ -49,6 +49,12 @@ public class CartItem extends BaseEntity {
 
     // Helper method để tính tổng tiền của item này
     public BigDecimal getTotalPrice() {
-        return priceSnapshot.multiply(BigDecimal.valueOf(quantity));
+        BigDecimal effectivePrice = priceSnapshot != null
+                ? priceSnapshot
+                : (product != null ? product.getPrice() : null);
+        if (effectivePrice == null || quantity == null) {
+            throw new IllegalStateException("Cart item has no valid price or quantity");
+        }
+        return effectivePrice.multiply(BigDecimal.valueOf(quantity));
     }
 }

@@ -1,6 +1,7 @@
 package com.example.QLSanPham.service.impl;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.LocalDateTime;
 
 import org.springframework.data.domain.Page;
@@ -17,7 +18,6 @@ import com.example.QLSanPham.entity.Product;
 import com.example.QLSanPham.entity.User;
 import com.example.QLSanPham.repository.CartItemRepository;
 import com.example.QLSanPham.repository.OrderRepository;
-import com.example.QLSanPham.repository.ProductRepository;
 import com.example.QLSanPham.repository.UserRepository;
 
 import lombok.RequiredArgsConstructor;
@@ -29,35 +29,61 @@ public class OrderService {
     private final OrderRepository orderRepository;
     private final UserRepository userRepository;
     private final CartItemRepository cartItemRepository;
-    private final ProductRepository productRepository;
 
     @Transactional
     public OrderResponse createOrder(CreateOrderRequest request, Long userId, String sessionId) {
-        // Validate user if authenticated
+        if (request.getCartItems() == null || request.getCartItems().isEmpty()) {
+            throw new IllegalArgumentException("Giỏ hàng không được trống");
+        }
+
         User user = null;
         if (userId != null) {
             user = userRepository.findById(userId)
                     .orElseThrow(() -> new IllegalArgumentException("Người dùng không tồn tại"));
         }
 
-        // Calculate total from cart items
-        BigDecimal totalAmount = BigDecimal.ZERO;
-        for (var item : request.getCartItems()) {
-            BigDecimal itemTotal = BigDecimal.valueOf(item.getPrice() * item.getQuantity());
-            totalAmount = totalAmount.add(itemTotal);
+        java.util.LinkedHashSet<Long> cartItemIds = new java.util.LinkedHashSet<>();
+        for (CreateOrderRequest.OrderItemRequest item : request.getCartItems()) {
+            Long cartItemId = item.getCartItemId() != null ? item.getCartItemId() : item.getId();
+            if (cartItemId == null) {
+                throw new IllegalArgumentException("Sản phẩm trong giỏ hàng không hợp lệ");
+            }
+            if (!cartItemIds.add(cartItemId)) {
+                throw new IllegalArgumentException("Danh sách sản phẩm được chọn bị trùng");
+            }
         }
 
-        // Add shipping cost if needed
-        if ("express".equals(request.getShippingMethod())) {
-            totalAmount = totalAmount.add(BigDecimal.valueOf(60000));
-        } else {
-            totalAmount = totalAmount.add(BigDecimal.valueOf(30000));
+        java.util.List<com.example.QLSanPham.entity.CartItem> cartItems = userId != null
+                ? cartItemRepository.findByIdInAndUserId(new java.util.ArrayList<>(cartItemIds), userId)
+                : cartItemRepository.findByIdInAndSessionId(new java.util.ArrayList<>(cartItemIds), sessionId);
+
+        if (cartItems.size() != cartItemIds.size()) {
+            throw new IllegalArgumentException("Một hoặc nhiều sản phẩm không thuộc giỏ hàng hiện tại");
         }
 
-        // Create order
+        java.util.Set<Long> returnedIds = new java.util.HashSet<>();
+        for (com.example.QLSanPham.entity.CartItem cartItem : cartItems) {
+            if (cartItem.getId() == null || !cartItemIds.contains(cartItem.getId()) || !returnedIds.add(cartItem.getId())) {
+                throw new IllegalArgumentException("Danh sách sản phẩm không hợp lệ");
+            }
+            if (userId != null) {
+                if (cartItem.getUser() == null || !userId.equals(cartItem.getUser().getId())) {
+                    throw new IllegalArgumentException("Một hoặc nhiều sản phẩm không thuộc giỏ hàng hiện tại");
+                }
+            } else if (sessionId == null
+                    || cartItem.getUser() != null
+                    || !sessionId.equals(cartItem.getSessionId())) {
+                throw new IllegalArgumentException("Một hoặc nhiều sản phẩm không thuộc giỏ hàng hiện tại");
+            }
+        }
+
+        if (returnedIds.size() != cartItemIds.size()) {
+            throw new IllegalArgumentException("Một hoặc nhiều sản phẩm không thuộc giỏ hàng hiện tại");
+        }
+
+        BigDecimal subtotal = BigDecimal.ZERO.setScale(2);
         Order order = Order.builder()
                 .user(user)
-                .totalAmount(totalAmount)
                 .status(OrderStatus.PENDING)
                 .paymentMethod(request.getPaymentMethod())
                 .shippingAddress(request.getShippingAddress())
@@ -65,49 +91,42 @@ public class OrderService {
                 .orderDate(LocalDateTime.now())
                 .build();
 
-        // Add order details from cart items
-        for (var cartItem : request.getCartItems()) {
-            Long prodId = cartItem.getProductId();
-            if (prodId == null) {
-                // Try resolve via cart item id (legacy "id")
-                Long cid = cartItem.getCartItemId() != null ? cartItem.getCartItemId() : cartItem.getId();
-                if (cid != null) {
-                    java.util.Optional<com.example.QLSanPham.entity.CartItem> ciOpt = cartItemRepository.findById(cid);
-                    if (ciOpt.isPresent() && ciOpt.get().getProduct() != null) {
-                        prodId = ciOpt.get().getProduct().getId();
-                    }
-                }
+        for (com.example.QLSanPham.entity.CartItem cartItem : cartItems) {
+            if (cartItem.getProduct() == null) {
+                throw new IllegalArgumentException("Sản phẩm trong giỏ hàng không tồn tại");
             }
-            if (prodId == null) {
-                throw new IllegalArgumentException("Sản phẩm không tồn tại");
+            Product product = cartItem.getProduct();
+            if (!product.isActive()) {
+                throw new IllegalArgumentException("Sản phẩm không còn được bán");
             }
-            Product product = productRepository.findById(prodId)
-                    .orElseThrow(() -> new IllegalArgumentException("Sản phẩm không tồn tại"));
+            if (cartItem.getQuantity() == null || cartItem.getQuantity() <= 0) {
+                throw new IllegalArgumentException("Số lượng sản phẩm không hợp lệ");
+            }
+
+            BigDecimal purchasePrice = cartItem.getPriceSnapshot() != null
+                    ? cartItem.getPriceSnapshot()
+                    : product.getPrice();
+            if (purchasePrice == null) {
+                throw new IllegalArgumentException("Giá sản phẩm không hợp lệ");
+            }
+            purchasePrice = purchasePrice.setScale(2, RoundingMode.HALF_UP);
 
             OrderDetail detail = OrderDetail.builder()
                     .product(product)
                     .quantity(cartItem.getQuantity())
-                    .priceAtPurchase(BigDecimal.valueOf(cartItem.getPrice()))
+                    .priceAtPurchase(purchasePrice)
                     .build();
-
             order.addDetail(detail);
+            subtotal = subtotal.add(purchasePrice.multiply(BigDecimal.valueOf(cartItem.getQuantity()))).setScale(2, RoundingMode.HALF_UP);
         }
 
-        // Save order
+        BigDecimal shippingFee = ("express".equals(request.getShippingMethod())
+                ? new BigDecimal("60000")
+                : new BigDecimal("30000")).setScale(2, RoundingMode.HALF_UP);
+        order.setTotalAmount(subtotal.add(shippingFee).setScale(2, RoundingMode.HALF_UP));
+
         Order savedOrder = orderRepository.save(order);
-
-        // Remove selected items from cart
-        for (var cartItem : request.getCartItems()) {
-            try {
-                Long cid = cartItem.getCartItemId() != null ? cartItem.getCartItemId() : cartItem.getId();
-                if (cid != null) {
-                    cartItemRepository.deleteById(cid);
-                }
-            } catch (Exception e) {
-                // Log but don't fail if cart item removal fails
-                System.err.println("Failed to remove cart item: " + cartItem.getCartItemId());
-            }
-        }
+        cartItemRepository.deleteAll(cartItems);
 
         return OrderResponse.from(savedOrder);
     }

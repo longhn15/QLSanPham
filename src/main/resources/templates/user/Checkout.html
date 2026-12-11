@@ -470,11 +470,15 @@ async function submitOrder() {
         return;
     }
 
-    const cartItemsPayload = selectedItems.map(item => ({
-        cartItemId: Number(item.id),
-        productId: item.productId ? Number(item.productId) : undefined,
-        quantity: Number(item.quantity) || 1,
-        price: Number(item.price) || 0
+    const selectedIds = JSON.parse(localStorage.getItem('selectedCartItemIds') || '[]');
+
+    if (selectedIds.length === 0) {
+        showToast('Không có sản phẩm để đặt hàng', 'error');
+        return;
+    }
+
+    const cartItemsPayload = selectedIds.map(id => ({
+        cartItemId: Number(id)
     }));
 
     const submitBtn = document.getElementById('submit-btn');
@@ -505,7 +509,6 @@ async function submitOrder() {
 
         if (data.success) {
             showToast('Đặt hàng thành công! Đang chuyển hướng...', 'success');
-            localStorage.removeItem('selectedCartItems');
             
             setTimeout(() => {
                 window.location.href = `/user/order-history?orderId=${data.data.orderId}`;

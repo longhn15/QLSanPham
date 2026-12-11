@@ -38,6 +38,10 @@ public class CartServiceImpl implements CartService {
         Product product = productRepository.findById(request.getProductId())
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy sản phẩm với ID: " + request.getProductId()));
 
+        if (!product.isActive()) {
+            throw new IllegalStateException("Sản phẩm không còn được bán");
+        }
+
         // Kiểm tra tồn kho
         if (product.getStockQuantity() < request.getQuantity()) {
             throw new IllegalStateException("Sản phẩm không đủ số lượng trong kho");
@@ -136,11 +140,12 @@ public class CartServiceImpl implements CartService {
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy cart item với ID: " + request.getCartItemId()));
 
         // Kiểm tra quyền sở hữu
-        if (userId != null && !cartItem.getUser().getId().equals(userId)) {
+        if (!belongsToIdentity(cartItem, userId, sessionId)) {
             throw new IllegalStateException("Bạn không có quyền cập nhật item này");
         }
-        if (userId == null && !cartItem.getSessionId().equals(sessionId)) {
-            throw new IllegalStateException("Bạn không có quyền cập nhật item này");
+
+        if (!cartItem.getProduct().isActive()) {
+            throw new IllegalStateException("Sản phẩm không còn được bán");
         }
 
         // Kiểm tra tồn kho
@@ -162,10 +167,7 @@ public class CartServiceImpl implements CartService {
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy cart item với ID: " + cartItemId));
 
         // Kiểm tra quyền sở hữu
-        if (userId != null && !cartItem.getUser().getId().equals(userId)) {
-            throw new IllegalStateException("Bạn không có quyền xóa item này");
-        }
-        if (userId == null && !cartItem.getSessionId().equals(sessionId)) {
+        if (!belongsToIdentity(cartItem, userId, sessionId)) {
             throw new IllegalStateException("Bạn không có quyền xóa item này");
         }
 
@@ -206,13 +208,20 @@ public class CartServiceImpl implements CartService {
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy người dùng"));
 
         for (CartItem sessionItem : sessionItems) {
+            if (sessionItem.getProduct() == null || !sessionItem.getProduct().isActive()) {
+                throw new IllegalStateException("Giỏ hàng chứa sản phẩm không còn được bán");
+            }
             Optional<CartItem> existingUserItem = cartItemRepository
                     .findByUserIdAndProductId(userId, sessionItem.getProduct().getId());
 
             if (existingUserItem.isPresent()) {
                 // Merge quantities
                 CartItem userItem = existingUserItem.get();
-                userItem.setQuantity(userItem.getQuantity() + sessionItem.getQuantity());
+                int mergedQuantity = userItem.getQuantity() + sessionItem.getQuantity();
+                if (sessionItem.getProduct().getStockQuantity() < mergedQuantity) {
+                    throw new IllegalStateException("Số lượng sau khi hợp nhất vượt quá tồn kho");
+                }
+                userItem.setQuantity(mergedQuantity);
                 cartItemRepository.save(userItem);
                 cartItemRepository.delete(sessionItem);
             } else {
@@ -226,6 +235,51 @@ public class CartServiceImpl implements CartService {
         log.info("Merged session cart {} to user {}", sessionId, userId);
     }
 
+    @Override
+    @Transactional(readOnly = true)
+    public List<CartItemResponse> getSelectedCartItems(Long userId, String sessionId, List<Long> selectedIds) {
+        if (selectedIds == null || selectedIds.isEmpty()) {
+            throw new IllegalArgumentException("Không có sản phẩm được chọn");
+        }
+
+        java.util.LinkedHashSet<Long> uniqueIds = new java.util.LinkedHashSet<>();
+        for (Long id : selectedIds) {
+            if (id == null) {
+                throw new IllegalArgumentException("Danh sách sản phẩm được chọn không hợp lệ");
+            }
+            if (!uniqueIds.add(id)) {
+                throw new IllegalArgumentException("Danh sách sản phẩm được chọn bị trùng");
+            }
+        }
+
+        List<CartItem> ownedItems = userId != null
+                ? cartItemRepository.findByIdInAndUserId(new java.util.ArrayList<>(uniqueIds), userId)
+                : cartItemRepository.findByIdInAndSessionId(new java.util.ArrayList<>(uniqueIds), sessionId);
+
+        if (ownedItems.size() != uniqueIds.size()) {
+            throw new IllegalArgumentException("Danh sách sản phẩm không hợp lệ hoặc không thuộc giỏ hàng hiện tại");
+        }
+
+        for (CartItem cartItem : ownedItems) {
+            if (!belongsToIdentity(cartItem, userId, sessionId)
+                    || cartItem.getProduct() == null
+                    || !cartItem.getProduct().isActive()
+                    || cartItem.getQuantity() == null
+                    || cartItem.getQuantity() <= 0) {
+                throw new IllegalArgumentException("Danh sách sản phẩm không thể checkout");
+            }
+        }
+
+        return ownedItems.stream().map(this::mapToCartItemResponse).collect(Collectors.toList());
+    }
+
+    private boolean belongsToIdentity(CartItem cartItem, Long userId, String sessionId) {
+        if (userId != null) {
+            return cartItem.getUser() != null && userId.equals(cartItem.getUser().getId());
+        }
+        return sessionId != null && sessionId.equals(cartItem.getSessionId()) && cartItem.getUser() == null;
+    }
+
     private CartItemResponse mapToCartItemResponse(CartItem cartItem) {
         Product product = cartItem.getProduct();
         
@@ -235,7 +289,7 @@ public class CartServiceImpl implements CartService {
                 .productName(product.getName())
                 .productImage(product.getImageUrl())
                 .categoryName(product.getCategory() != null ? product.getCategory().getName() : "N/A")
-                .price(cartItem.getPriceSnapshot())
+                .price(cartItem.getPriceSnapshot() != null ? cartItem.getPriceSnapshot() : product.getPrice())
                 .quantity(cartItem.getQuantity())
                 .totalPrice(cartItem.getTotalPrice())
                 .stockQuantity(product.getStockQuantity())

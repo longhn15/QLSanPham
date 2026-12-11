@@ -3,7 +3,6 @@ package com.example.QLSanPham.controller.api;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.stream.Collectors;
 
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -21,8 +20,6 @@ import com.example.QLSanPham.dto.request.AddToCartRequest;
 import com.example.QLSanPham.dto.request.UpdateCartItemRequest;
 import com.example.QLSanPham.dto.response.CartItemResponse;
 import com.example.QLSanPham.dto.response.CartResponse;
-import com.example.QLSanPham.entity.CartItem;
-import com.example.QLSanPham.repository.CartItemRepository;
 import com.example.QLSanPham.security.UserDetailsServiceImpl;
 import com.example.QLSanPham.service.CartService;
 
@@ -36,7 +33,6 @@ import lombok.RequiredArgsConstructor;
 public class CartApiController {
 
     private final CartService cartService;
-    private final CartItemRepository cartItemRepository;
 
     /**
      * Lấy thông tin chi tiết các sản phẩm được chọn từ localStorage
@@ -50,7 +46,9 @@ public class CartApiController {
         
         try {
             List<Long> selectedIds = request.get("selectedItemIds");
-            
+            Long userId = getUserId(userDetails);
+            String sessionId = session.getId();
+
             if (selectedIds == null || selectedIds.isEmpty()) {
                 return ResponseEntity.badRequest().body(Map.of(
                     "success", false,
@@ -58,19 +56,13 @@ public class CartApiController {
                 ));
             }
 
-            // Lấy các cart items từ database
-            List<CartItem> cartItems = cartItemRepository.findAllById(selectedIds);
-            
-            // Map sang CartItemResponse với đầy đủ thông tin sản phẩm
-            List<CartItemResponse> items = cartItems.stream()
-                .map(this::mapCartItemToResponse)
-                .collect(Collectors.toList());
-            
+            List<CartItemResponse> items = cartService.getSelectedCartItems(userId, sessionId, selectedIds);
+
             return ResponseEntity.ok(Map.of(
                 "success", true,
                 "data", items
             ));
-        } catch (Exception e) {
+        } catch (IllegalArgumentException e) {
             return ResponseEntity.badRequest().body(Map.of(
                 "success", false,
                 "message", e.getMessage()
@@ -255,38 +247,9 @@ public class CartApiController {
     }
 
     private Long getUserId(UserDetails userDetails) {
-        if (userDetails == null) {
-            System.out.println("UserDetails is null - anonymous user");
-            return null;
+        if (userDetails instanceof UserDetailsServiceImpl.CustomUserDetails customUserDetails) {
+            return customUserDetails.getId();
         }
-        
-        System.out.println("UserDetails type: " + userDetails.getClass().getName());
-        System.out.println("UserDetails username: " + userDetails.getUsername());
-        
-        if(userDetails instanceof UserDetailsServiceImpl.CustomUserDetails customUserDetails) {
-            Long userId = customUserDetails.getId();
-            System.out.println("Extracted user ID: " + userId);
-            return userId;
-        }
-        
-        System.out.println("UserDetails is not CustomUserDetails - returning null");
         return null;
-    }
-
-    /**
-     * Helper method: Map CartItem entity to CartItemResponse DTO
-     */
-    private CartItemResponse mapCartItemToResponse(CartItem cartItem) {
-        return CartItemResponse.builder()
-                .id(cartItem.getId())
-                .productId(cartItem.getProduct().getId())
-                .productName(cartItem.getProduct().getName())
-                .productImage(cartItem.getProduct().getImageUrl())
-                .categoryName(cartItem.getProduct().getCategory().getName())
-                .price(cartItem.getPriceSnapshot())
-                .quantity(cartItem.getQuantity())
-                .totalPrice(cartItem.getTotalPrice())
-                .stockQuantity(cartItem.getProduct().getStockQuantity())
-                .build();
     }
 }

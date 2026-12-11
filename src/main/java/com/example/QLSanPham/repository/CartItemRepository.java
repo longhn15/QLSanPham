@@ -42,4 +42,10 @@ public interface CartItemRepository extends JpaRepository<CartItem, Long> {
 
     @Query("SELECT COUNT(c) FROM CartItem c WHERE c.sessionId = :sessionId")
     Integer countBySessionId(@Param("sessionId") String sessionId);
-}   
+
+    List<CartItem> findByIdInAndUserId(List<Long> ids, Long userId);
+
+    List<CartItem> findByIdInAndSessionId(List<Long> ids, String sessionId);
+
+    void deleteByIdIn(List<Long> ids);
+}

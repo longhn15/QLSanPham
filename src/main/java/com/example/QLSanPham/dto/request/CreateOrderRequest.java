@@ -42,10 +42,7 @@ public class CreateOrderRequest {
     public static class OrderItemRequest {
         // Backward compatibility: previously `id` was used for both product and cart item
         // Prefer explicit fields below; `id` may be null and should be ignored.
-        private Long id; // legacy
-        private Long productId; // product identifier
-        private Long cartItemId; // cart item identifier
-        private Integer quantity;
-        private Double price;
+        private Long id; // legacy cart item identifier
+        private Long cartItemId; // preferred cart item identifier
     }
 }

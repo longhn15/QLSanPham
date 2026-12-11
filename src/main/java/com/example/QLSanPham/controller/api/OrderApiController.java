@@ -3,7 +3,6 @@ package com.example.QLSanPham.controller.api;
 import java.util.HashMap;
 import java.util.Map;
 
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.core.userdetails.UserDetails;
@@ -18,13 +17,14 @@ import com.example.QLSanPham.service.impl.OrderService;
 
 import jakarta.servlet.http.HttpSession;
 import jakarta.validation.Valid;
+import lombok.RequiredArgsConstructor;
 
 @RestController
 @RequestMapping("/api/order")
+@RequiredArgsConstructor
 public class OrderApiController {
 
-    @Autowired
-    private OrderService orderService;
+    private final OrderService orderService;
 
     /**
      * Create order from selected cart items
@@ -52,10 +52,15 @@ public class OrderApiController {
                 "success", false,
                 "message", e.getMessage()
             ));
+        } catch (IllegalStateException e) {
+            return ResponseEntity.badRequest().body(Map.of(
+                "success", false,
+                "message", e.getMessage()
+            ));
         } catch (Exception e) {
             return ResponseEntity.internalServerError().body(Map.of(
                 "success", false,
-                "message", "Có lỗi xảy ra khi tạo đơn hàng: " + e.getMessage()
+                "message", "Có lỗi xảy ra khi tạo đơn hàng"
             ));
         }
     }
